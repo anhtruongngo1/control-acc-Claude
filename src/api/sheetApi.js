@@ -32,6 +32,8 @@ export function normalizeAccount(o = {}) {
     commissionPaid: Boolean(o.commissionPaid),
     cancelled: Boolean(o.cancelled),
     status: str(o.status).trim() || 'Đang hoạt động',
+    bankBill: str(o.bankBill).trim(),
+    gmailBill: str(o.gmailBill).trim(),
     note: str(o.note),
   };
 }
@@ -93,7 +95,14 @@ async function request(method, payload = {}) {
   } catch {
     throw new Error('Apps Script không trả về JSON. Có thể URL sai, hoặc Web App chưa để quyền "Bất kỳ ai".');
   }
-  if (!json.ok) throw new Error(json.error || 'Lỗi không xác định từ Apps Script');
+  if (!json.ok) {
+    if (String(json.error || '').includes('Action không hợp lệ') && payload.action === 'upload_bill') {
+      throw new Error(
+        'Apps Script trên Google Sheet chưa được cập nhật tính năng tải ảnh Bill. Hãy dán lại file apps-script/Code.gs vào Apps Script rồi Triển khai → Quản lý các tùy chọn triển khai → Phiên bản mới.',
+      );
+    }
+    throw new Error(json.error || 'Lỗi không xác định từ Apps Script');
+  }
   return json.data;
 }
 
@@ -107,6 +116,8 @@ const remoteApi = {
   create: async (data) => normalizeAccount(await request('POST', { action: 'create', data })),
   update: async (id, data) => normalizeAccount(await request('POST', { action: 'update', id, data })),
   remove: async (id) => request('POST', { action: 'delete', id }),
+  uploadBill: async ({ base64, mimeType, fileName, kind, account }) =>
+    request('POST', { action: 'upload_bill', base64, mimeType, fileName, kind, account }),
 };
 
 // ---------------- DEMO (localStorage) ----------------
@@ -208,6 +219,11 @@ const demoApi = {
     await wait();
     demoSave(demoLoad().filter((a) => String(a.id) !== String(id)));
     return { id };
+  },
+  async uploadBill({ dataUrl, base64, mimeType }) {
+    await wait(250);
+    const url = dataUrl || `data:${mimeType || 'image/jpeg'};base64,${base64}`;
+    return { url };
   },
 };
 

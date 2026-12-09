@@ -7,8 +7,10 @@ import {
   Eye,
   EyeOff,
   HandCoins,
+  Landmark,
   LoaderCircle,
   Lock,
+  Mail,
   Pencil,
   Plus,
   Save,
@@ -18,6 +20,8 @@ import {
 } from 'lucide-react';
 import { getPlan, getStatus } from '../config';
 import { formatMoney, formatShortMoney, toInputDate } from '../utils/format';
+import BillLightbox from './BillLightbox';
+import BillUploadField from './BillUploadField';
 import { Field, Input, MoneyInput, Switch } from './ui';
 
 function emptyForm({ defaultSeller = '', defaultPlan = 'Pro', defaultStatus = 'Đang hoạt động', hasSaleDate = false } = {}) {
@@ -36,6 +40,8 @@ function emptyForm({ defaultSeller = '', defaultPlan = 'Pro', defaultStatus = '�
     commissionPaid: false,
     cancelled: false,
     status: defaultStatus,
+    bankBill: '',
+    gmailBill: '',
     note: hasSaleDate ? '' : `ĐK: ${today}`,
   };
 }
@@ -73,17 +79,23 @@ export default function AccountFormModal({ initial, defaultSeller, meta, onClose
   const [manual, setManual] = useState(state.manual);
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const [billPreview, setBillPreview] = useState(null);
   const [error, setError] = useState('');
   const accountRef = useRef(null);
 
+  const isUploading = uploadingCount > 0;
   const plan = getPlan(form.plan);
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  const handleUploadingChange = (busy) => setUploadingCount((c) => Math.max(0, c + (busy ? 1 : -1)));
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && !saving && onClose();
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !saving && !billPreview) onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, saving]);
+  }, [onClose, saving, billPreview]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -132,6 +144,10 @@ export default function AccountFormModal({ initial, defaultSeller, meta, onClose
       accountRef.current?.focus();
       return;
     }
+    if (isUploading) {
+      setError('Vui lòng đợi ảnh bill tải lên xong trước khi lưu');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -141,6 +157,8 @@ export default function AccountFormModal({ initial, defaultSeller, meta, onClose
         device: form.device.trim(),
         bankCard: form.bankCard.trim(),
         seller: form.seller.trim(),
+        bankBill: form.bankBill.trim(),
+        gmailBill: form.gmailBill.trim(),
       });
     } catch (err) {
       setError(err.message || 'Có lỗi xảy ra, thử lại sau');
@@ -149,12 +167,13 @@ export default function AccountFormModal({ initial, defaultSeller, meta, onClose
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}>
+    <>
+      <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && !isUploading && onClose()}>
       <form className="modal" onSubmit={handleSubmit} noValidate role="dialog" aria-modal="true" aria-labelledby="acc-form-title">
         <header className="modal__header">
           <span className="modal__icon">{isEdit ? <Pencil size={18} /> : <Plus size={20} />}</span>
           <h2 id="acc-form-title">{isEdit ? `Sửa acc #${initial.id}` : 'Thêm acc mới'}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} disabled={saving} aria-label="Đóng">
+          <button type="button" className="icon-btn" onClick={onClose} disabled={saving || isUploading} aria-label="Đóng">
             <X size={20} />
           </button>
         </header>
@@ -333,6 +352,34 @@ export default function AccountFormModal({ initial, defaultSeller, meta, onClose
             </div>
           </Field>
 
+          <div className="bill-grid">
+            <BillUploadField
+              id="f-bank-bill"
+              label="Bill ngân hàng"
+              icon={Landmark}
+              kind="bank"
+              accountName={form.account}
+              value={form.bankBill}
+              onChange={(v) => set('bankBill', v)}
+              onPreview={setBillPreview}
+              onUploadingChange={handleUploadingChange}
+              disabled={saving}
+            />
+
+            <BillUploadField
+              id="f-gmail-bill"
+              label="Bill Gmail"
+              icon={Mail}
+              kind="gmail"
+              accountName={form.account}
+              value={form.gmailBill}
+              onChange={(v) => set('gmailBill', v)}
+              onPreview={setBillPreview}
+              onUploadingChange={handleUploadingChange}
+              disabled={saving}
+            />
+          </div>
+
           <Field label="Ghi chú" htmlFor="f-note">
             <textarea
               id="f-note"
@@ -348,15 +395,18 @@ export default function AccountFormModal({ initial, defaultSeller, meta, onClose
         </div>
 
         <footer className="modal__footer">
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={saving}>
+          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={saving || isUploading}>
             Huỷ
           </button>
-          <button type="submit" className="btn btn--primary" disabled={saving}>
-            {saving ? <LoaderCircle size={18} className="spin" /> : <Save size={18} />}
-            {isEdit ? 'Lưu thay đổi' : 'Thêm acc'}
+          <button type="submit" className="btn btn--primary" disabled={saving || isUploading}>
+            {saving || isUploading ? <LoaderCircle size={18} className="spin" /> : <Save size={18} />}
+            {isUploading ? 'Đang tải ảnh…' : isEdit ? 'Lưu thay đổi' : 'Thêm acc'}
           </button>
         </footer>
       </form>
-    </div>
+      </div>
+
+      {billPreview && <BillLightbox preview={billPreview} onClose={() => setBillPreview(null)} />}
+    </>
   );
 }

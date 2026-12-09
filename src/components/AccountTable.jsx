@@ -1,8 +1,36 @@
-import { ArrowDown, ArrowUp, Clock, Inbox, LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Clock, Inbox, Landmark, LoaderCircle, Mail, Pencil, Plus, Trash2 } from 'lucide-react';
 import { daysUntilOneMonth, formatDate, formatNumber } from '../utils/format';
 import { CopyChip, PasswordCell, PlanBadge, StatusSelect } from './ui';
 
 const dash = <span className="muted">—</span>;
+
+function BillCell({ value, kind, onView, onAdd }) {
+  const isGmail = kind === 'gmail';
+  const Icon = isGmail ? Mail : Landmark;
+  if (!value) {
+    return (
+      <button
+        type="button"
+        className="bill-add-btn"
+        onClick={onAdd}
+        title={isGmail ? 'Thêm Bill Gmail' : 'Thêm Bill ngân hàng'}
+      >
+        <Plus size={13} /> Thêm
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`bill-chip ${isGmail ? 'tone-violet' : 'tone-blue'}`}
+      onClick={onView}
+      title={isGmail ? 'Xem Bill Gmail' : 'Xem Bill ngân hàng'}
+    >
+      <Icon size={13} />
+      <span>Xem bill</span>
+    </button>
+  );
+}
 
 export default function AccountTable({
   accounts,
@@ -15,6 +43,7 @@ export default function AccountTable({
   onEdit,
   onDelete,
   onQuickUpdate,
+  onViewBill,
   onCreate,
 }) {
   if (loading && total === 0) {
@@ -70,6 +99,8 @@ export default function AccountTable({
               <th className="center">Đã trả HH</th>
               <th className="center">Đã huỷ gói</th>
               <th>Tình trạng</th>
+              <th className="center">Bill NH</th>
+              <th className="center">Bill Gmail</th>
               <th>Ghi chú</th>
               <th className="actions" aria-label="Thao tác" />
             </tr>
@@ -121,6 +152,22 @@ export default function AccountTable({
                     value={a.status}
                     statuses={statuses}
                     onChange={(status) => onQuickUpdate(a, { status })}
+                  />
+                </td>
+                <td className="center">
+                  <BillCell
+                    value={a.bankBill}
+                    kind="bank"
+                    onView={() => onViewBill?.(a, 'bank')}
+                    onAdd={() => onEdit(a)}
+                  />
+                </td>
+                <td className="center">
+                  <BillCell
+                    value={a.gmailBill}
+                    kind="gmail"
+                    onView={() => onViewBill?.(a, 'gmail')}
+                    onAdd={() => onEdit(a)}
                   />
                 </td>
                 <td className="note" title={a.note}>

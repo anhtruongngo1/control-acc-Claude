@@ -7,6 +7,7 @@ import { useEmails } from './hooks/useEmails';
 import { accountDate, daysUntilOneMonth, isNearOneMonth, monthKey } from './utils/format';
 import AccountFormModal from './components/AccountFormModal';
 import AccountTable from './components/AccountTable';
+import BillLightbox from './components/BillLightbox';
 import EmailPage from './components/EmailPage';
 import StatsCards from './components/StatsCards';
 import Toolbar from './components/Toolbar';
@@ -28,6 +29,7 @@ export default function App() {
   const [sortDir, setSortDir] = useState('asc');
   const [accModal, setAccModal] = useState(null); // null | { initial: account | null }
   const [emailModal, setEmailModal] = useState(null); // null | { initial: email | null }
+  const [billPreview, setBillPreview] = useState(null); // null | { account, kind }
   const [toast, setToast] = useState(null);
 
   const switchPage = useCallback((next) => {
@@ -76,7 +78,11 @@ export default function App() {
       if (filters.plan && a.plan !== filters.plan) return false;
       if (filters.status && a.status !== filters.status) return false;
       if (q) {
-        const haystack = [a.id, a.account, a.device, a.bankCard, a.seller, a.note, a.plan, a.status].join(' ').toLowerCase();
+        const safeBankBill = a.bankBill?.startsWith('data:') ? '' : a.bankBill;
+        const safeGmailBill = a.gmailBill?.startsWith('data:') ? '' : a.gmailBill;
+        const haystack = [a.id, a.account, a.device, a.bankCard, a.seller, a.note, a.plan, a.status, safeBankBill, safeGmailBill]
+          .join(' ')
+          .toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -247,8 +253,11 @@ export default function App() {
             onEdit={(a) => setAccModal({ initial: a })}
             onDelete={handleDelete}
             onQuickUpdate={handleQuickUpdate}
+            onViewBill={(account, kind) => setBillPreview({ account, kind })}
             onCreate={() => setAccModal({ initial: null })}
           />
+
+          {billPreview && <BillLightbox preview={billPreview} onClose={() => setBillPreview(null)} />}
 
           {accModal && (
             <AccountFormModal
