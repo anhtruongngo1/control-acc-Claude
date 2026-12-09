@@ -33,8 +33,11 @@ const SHEET_NAME = '';
 /** Tên tab Quản lý Email (tìm không phân biệt hoa/thường). */
 const EMAIL_SHEET_NAME = 'test mail';
 
-/** Tên thư mục trên Google Drive để lưu ảnh Bill ngân hàng & Bill Gmail (tự tạo nếu chưa có). */
+/** Tên thư mục trên Google Drive để lưu ảnh & danh mục Bill (KHÔNG ghi vào Google Sheet). */
 const BILL_FOLDER_NAME = 'Quan-ly-Acc-Bills';
+const BILL_INDEX_FILE = 'bills-index.json';
+const PROP_BILL_FOLDER_ID = 'BILL_FOLDER_ID';
+const PROP_BILL_INDEX_ID = 'BILL_INDEX_FILE_ID';
 
 /** Chuỗi bí mật – phải TRÙNG với VITE_API_TOKEN trong file .env của web. Để '' nếu không dùng. */
 const API_TOKEN = 'doi-chuoi-bi-mat-nay';
@@ -57,10 +60,8 @@ const COLUMNS = [
   { key: 'seller',         header: 'Người bán',     required: false, aliases: ['Tên người', 'Người tạo'] },
   { key: 'commissionPaid', header: 'Đã trả HH',     required: false, aliases: ['Đã trả hoa hồng chưa', 'Đã trả hoa hồng'] },
   { key: 'cancelled',      header: 'Đã huỷ gói',    required: false, aliases: ['Đã hủy gói'] },
-  { key: 'status',         header: 'Tình trạng',     required: false, aliases: ['Trạng thái', 'Tình trạng acc', 'Status'] },
-  { key: 'bankBill',       header: 'Bill ngân hàng', required: false, aliases: ['Bill NH', 'Bill bank', 'Ảnh bill ngân hàng', 'Link bill ngân hàng', 'Bank bill'] },
-  { key: 'gmailBill',      header: 'Bill Gmail',     required: false, aliases: ['Bill mail', 'Bill email', 'Ảnh bill gmail', 'Link bill gmail', 'Gmail bill'] },
-  { key: 'note',           header: 'Ghi chú',        required: false, aliases: ['Note'] },
+  { key: 'status',         header: 'Tình trạng',    required: false, aliases: ['Trạng thái', 'Tình trạng acc', 'Status'] },
+  { key: 'note',           header: 'Ghi chú',       required: false, aliases: ['Note'] },
 ];
 
 /** Cột của tab Quản lý Email ("test mail"). */
@@ -74,7 +75,7 @@ const EMAIL_COLUMNS = [
   { key: 'registrar',   header: 'Tên người đăng ký', required: false, aliases: ['Tên người đăng kí', 'Người đăng ký', 'Người đăng kí', 'Tên người', 'Người bán', 'Người tạo'] },
 ];
 
-const TEXT_KEYS = ['plan', 'account', 'password', 'device', 'bankCard', 'seller', 'status', 'bankBill', 'gmailBill', 'note'];
+const TEXT_KEYS = ['plan', 'account', 'password', 'device', 'bankCard', 'seller', 'status', 'note'];
 const EMAIL_TEXT_KEYS = ['email', 'password2fa', 'status', 'note', 'registrar'];
 
 // ======================= KIỂM TRA AN TOÀN =======================
@@ -104,8 +105,11 @@ function testConnection() {
 
   let billSummary = '';
   try {
-    const folder = getOrCreateBillFolder_();
-    billSummary = '- Thư mục Bill (Drive): ' + folder.getName() + ' (OK)';
+    const folder = getBillFolder_(true);
+    const index = loadBillsIndex_();
+    billSummary =
+      '- Thư mục Bill (Drive): ' + folder.getName() +
+      ' (OK, đang lưu bill của ' + Object.keys(index).length + ' acc — không ghi vào Sheet)';
   } catch (err) {
     billSummary = '- Thư mục Bill (Drive) lỗi: ' + err.message;
   }
@@ -186,13 +190,14 @@ function listAccounts_() {
 
   const last = lastDataRow_(sheet, info, 'account');
   const startRow = info.headerRow + 1;
+  const billsIndex = loadBillsIndex_();
   let items = [];
   if (last >= startRow) {
     const tz = sheet.getParent().getSpreadsheetTimeZone();
     items = sheet
       .getRange(startRow, 1, last - startRow + 1, info.width)
       .getValues()
-      .map(function (row) { return rowToAccount_(row, info.map, tz); })
+      .map(function (row) { return attachBills_(rowToAccount_(row, info.map, tz), billsIndex); })
       .filter(function (o) { return o.id !== '' || o.account !== ''; });
   }
 
@@ -205,11 +210,9 @@ function listAccounts_() {
 function createAccount_(data) {
   return withLock_(function () {
     const sheet = getSheet_();
-    let info = getTableInfo_(sheet, COLUMNS, 'account');
+    const info = getTableInfo_(sheet, COLUMNS, 'account');
     const obj = sanitizeAccount_(data);
     if (!obj.account) throw new Error('Tài khoản không được để trống');
-
-    info = ensureAccBillColumns_(sheet, info, obj);
 
     const last = lastDataRow_(sheet, info, 'account');
     obj.id = maxId_(sheet, info, last) + 1;
@@ -219,7 +222,15 @@ function createAccount_(data) {
 
     copyRowTemplate_(sheet, info, last, rowNum);
     writeMappedRow_(sheet, rowNum, obj, info, COLUMNS, TEXT_KEYS, true);
-    return readAccountRow_(sheet, rowNum, info);
+
+    if (obj.bankBill || obj.gmailBill) {
+      setAccountBills_(obj.id, obj.bankBill, obj.gmailBill);
+    }
+
+    const saved = readAccountRow_(sheet, rowNum, info);
+    saved.bankBill = obj.bankBill;
+    saved.gmailBill = obj.gmailBill;
+    return saved;
   });
 }
 
@@ -227,43 +238,29 @@ function updateAccount_(id, data) {
   if (id === undefined || id === null || id === '') throw new Error('Thiếu ID cần sửa');
   return withLock_(function () {
     const sheet = getSheet_();
-    let info = getTableInfo_(sheet, COLUMNS, 'account');
+    const info = getTableInfo_(sheet, COLUMNS, 'account');
     const rowNum = findRowById_(sheet, info, id, 'account');
-    const current = readAccountRow_(sheet, rowNum, info);
+    const billsIndex = loadBillsIndex_();
+    const current = attachBills_(readAccountRow_(sheet, rowNum, info), billsIndex);
 
     const merged = Object.assign({}, current, data, { id: current.id });
     const obj = sanitizeAccount_(merged);
     if (!obj.account) throw new Error('Tài khoản không được để trống');
 
-    info = ensureAccBillColumns_(sheet, info, obj);
-
     writeMappedRow_(sheet, rowNum, obj, info, COLUMNS, TEXT_KEYS, true);
-    return readAccountRow_(sheet, rowNum, info);
+
+    if (obj.bankBill !== current.bankBill || obj.gmailBill !== current.gmailBill) {
+      setAccountBills_(current.id, obj.bankBill, obj.gmailBill, billsIndex);
+    }
+
+    const saved = readAccountRow_(sheet, rowNum, info);
+    saved.bankBill = obj.bankBill;
+    saved.gmailBill = obj.gmailBill;
+    return saved;
   });
 }
 
-/** Nếu sheet Acc chưa có cột Bill ngân hàng / Bill Gmail thì tự thêm vào cuối bảng khi có dữ liệu. */
-function ensureAccBillColumns_(sheet, info, obj) {
-  const needed = [];
-  if (obj.bankBill && info.map.bankBill === undefined) needed.push('Bill ngân hàng');
-  if (obj.gmailBill && info.map.gmailBill === undefined) needed.push('Bill Gmail');
-  if (!needed.length) return info;
-
-  const lastHeaderCol = info.lastCol + 1;
-  let nextCol = sheet.getLastColumn() + 1;
-  const templateHeader = sheet.getRange(info.headerRow, lastHeaderCol);
-
-  needed.forEach(function (title) {
-    const cell = sheet.getRange(info.headerRow, nextCol);
-    templateHeader.copyTo(cell, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-    cell.setValue(title);
-    nextCol++;
-  });
-
-  return getTableInfo_(sheet, COLUMNS, 'account');
-}
-
-// ======================= UPLOAD ẢNH BILL (GOOGLE DRIVE) =======================
+// ======================= BILL & UPLOAD ẢNH (CHỈ LƯU GOOGLE DRIVE) =======================
 
 function uploadBill_(body) {
   let base64 = String(body.base64 || '').trim();
@@ -293,7 +290,7 @@ function uploadBill_(body) {
   const stamp = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyyMMdd-HHmmss');
   const fileName = [kind, rawAcc || 'acc', stamp].join('_') + '.' + ext;
 
-  const folder = getOrCreateBillFolder_();
+  const folder = getBillFolder_(true);
   const blob = Utilities.newBlob(bytes, mimeType, fileName);
   const file = folder.createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
@@ -307,7 +304,18 @@ function uploadBill_(body) {
   };
 }
 
-function getOrCreateBillFolder_() {
+function getBillFolder_(createIfMissing) {
+  const props = PropertiesService.getScriptProperties();
+  const cachedId = props.getProperty(PROP_BILL_FOLDER_ID);
+  if (cachedId) {
+    try {
+      const f = DriveApp.getFolderById(cachedId);
+      if (f && !f.isTrashed()) return f;
+    } catch (e) {
+      /* thư mục cũ không còn tồn tại */
+    }
+  }
+
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let parent = null;
   try {
@@ -319,8 +327,94 @@ function getOrCreateBillFolder_() {
 
   const scope = parent || DriveApp;
   const existing = scope.getFoldersByName(BILL_FOLDER_NAME);
-  if (existing.hasNext()) return existing.next();
-  return scope.createFolder(BILL_FOLDER_NAME);
+  if (existing.hasNext()) {
+    const found = existing.next();
+    props.setProperty(PROP_BILL_FOLDER_ID, found.getId());
+    return found;
+  }
+
+  if (!createIfMissing) return null;
+  const created = scope.createFolder(BILL_FOLDER_NAME);
+  props.setProperty(PROP_BILL_FOLDER_ID, created.getId());
+  return created;
+}
+
+function getBillsIndexFile_(createIfMissing) {
+  const props = PropertiesService.getScriptProperties();
+  const cachedId = props.getProperty(PROP_BILL_INDEX_ID);
+  if (cachedId) {
+    try {
+      const f = DriveApp.getFileById(cachedId);
+      if (f && !f.isTrashed()) return f;
+    } catch (e) {
+      /* file cũ không còn tồn tại */
+    }
+  }
+
+  const folder = getBillFolder_(createIfMissing);
+  if (!folder) return null;
+
+  const existing = folder.getFilesByName(BILL_INDEX_FILE);
+  if (existing.hasNext()) {
+    const found = existing.next();
+    props.setProperty(PROP_BILL_INDEX_ID, found.getId());
+    return found;
+  }
+
+  if (!createIfMissing) return null;
+  const created = folder.createFile(BILL_INDEX_FILE, '{}', MimeType.PLAIN_TEXT);
+  props.setProperty(PROP_BILL_INDEX_ID, created.getId());
+  return created;
+}
+
+function loadBillsIndex_() {
+  try {
+    const file = getBillsIndexFile_(false);
+    if (!file) return {};
+    const raw = file.getBlob().getDataAsString('UTF-8').trim();
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function setAccountBills_(id, bankBill, gmailBill, existingIndex) {
+  const key = String(id).trim();
+  if (!key) return;
+  const index = existingIndex ? Object.assign({}, existingIndex) : loadBillsIndex_();
+  const b = String(bankBill || '').trim();
+  const g = String(gmailBill || '').trim();
+  if (!b && !g) {
+    delete index[key];
+  } else {
+    index[key] = { bankBill: b, gmailBill: g };
+  }
+  const file = getBillsIndexFile_(true);
+  file.setContent(JSON.stringify(index, null, 2));
+}
+
+function removeAccountBills_(id) {
+  try {
+    const key = String(id).trim();
+    if (!key) return;
+    const file = getBillsIndexFile_(false);
+    if (!file) return;
+    const index = loadBillsIndex_();
+    if (!Object.prototype.hasOwnProperty.call(index, key)) return;
+    delete index[key];
+    file.setContent(JSON.stringify(index, null, 2));
+  } catch (e) {
+    /* không chặn việc xoá acc nếu Drive tạm lỗi */
+  }
+}
+
+function attachBills_(acc, billsIndex) {
+  const entry = (billsIndex && billsIndex[String(acc.id).trim()]) || {};
+  acc.bankBill = String(entry.bankBill || '').trim();
+  acc.gmailBill = String(entry.gmailBill || '').trim();
+  return acc;
 }
 
 function mimeToExt_(mimeType, fileName) {
@@ -342,6 +436,7 @@ function deleteAccount_(id) {
     const sheet = getSheet_();
     const info = getTableInfo_(sheet, COLUMNS, 'account');
     sheet.deleteRow(findRowById_(sheet, info, id, 'account'));
+    removeAccountBills_(id);
     return { id: id };
   });
 }
@@ -477,6 +572,9 @@ function ensureEmailTableInfo_(sheet) {
   let info = getTableInfo_(sheet, EMAIL_COLUMNS, 'email');
   if (info.map.id === undefined) {
     const newCol = sheet.getLastColumn() + 1;
+    if (newCol > sheet.getMaxColumns()) {
+      sheet.insertColumnsAfter(sheet.getMaxColumns(), newCol - sheet.getMaxColumns());
+    }
     sheet.getRange(info.headerRow, newCol).setValue('ID');
     info = getTableInfo_(sheet, EMAIL_COLUMNS, 'email');
   }
@@ -687,8 +785,12 @@ function copyRowTemplate_(sheet, info, last, rowNum) {
   const span = info.lastCol - info.firstCol + 1;
   const src = sheet.getRange(last, info.firstCol + 1, 1, span);
   const dst = sheet.getRange(rowNum, info.firstCol + 1, 1, span);
-  src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-  src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+  try {
+    src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+  } catch (e) {
+    /* bỏ qua nếu dòng mẫu có gộp ô hoặc khác kích thước */
+  }
 }
 
 function writeMappedRow_(sheet, rowNum, obj, info, columnsDef, textKeys, blankZeroMoney) {
@@ -744,8 +846,8 @@ function rowToAccount_(row, map, tz) {
     commissionPaid: toBool_(get('commissionPaid')),
     cancelled: toBool_(get('cancelled')),
     status: str(get('status')).trim(),
-    bankBill: str(get('bankBill')).trim(),
-    gmailBill: str(get('gmailBill')).trim(),
+    bankBill: '',
+    gmailBill: '',
     note: str(get('note')),
   };
 }
