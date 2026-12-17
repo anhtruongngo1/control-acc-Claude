@@ -42,6 +42,8 @@ function emptyForm({ defaultSeller = '', defaultPlan = 'Pro', defaultStatus = 'Ä
     status: defaultStatus,
     bankBill: '',
     gmailBill: '',
+    renewed: false,
+    renewedAt: '',
     note: hasSaleDate ? '' : `ÄK: ${today}`,
   };
 }

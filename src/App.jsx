@@ -4,11 +4,13 @@ import { IS_DEMO } from './api/sheetApi';
 import { DEFAULT_SELLER, isActiveStatus } from './config';
 import { useAccounts } from './hooks/useAccounts';
 import { useEmails } from './hooks/useEmails';
-import { accountDate, daysUntilOneMonth, isNearOneMonth, monthKey } from './utils/format';
+import { accountDate, daysUntilOneMonth, isPendingRenewal, monthKey, toInputDate } from './utils/format';
+import AccountDetailModal from './components/AccountDetailModal';
 import AccountFormModal from './components/AccountFormModal';
 import AccountTable from './components/AccountTable';
 import BillLightbox from './components/BillLightbox';
 import EmailPage from './components/EmailPage';
+import RenewalTable from './components/RenewalTable';
 import StatsCards from './components/StatsCards';
 import Toolbar from './components/Toolbar';
 import Toast from './components/Toast';
@@ -28,6 +30,7 @@ export default function App() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [sortDir, setSortDir] = useState('asc');
   const [accModal, setAccModal] = useState(null); // null | { initial: account | null }
+  const [detailAccId, setDetailAccId] = useState(null);
   const [emailModal, setEmailModal] = useState(null); // null | { initial: email | null }
   const [billPreview, setBillPreview] = useState(null); // null | { account, kind }
   const [toast, setToast] = useState(null);
@@ -59,7 +62,12 @@ export default function App() {
       .sort((a, b) => (a.key === 'unknown') - (b.key === 'unknown') || b.key.localeCompare(a.key));
   }, [accounts]);
 
-  const nearOneMonthCount = useMemo(() => accounts.filter((a) => isNearOneMonth(a)).length, [accounts]);
+  const pendingRenewalCount = useMemo(() => accounts.filter((a) => isPendingRenewal(a)).length, [accounts]);
+  const renewedCount = useMemo(() => accounts.filter((a) => a.renewed).length, [accounts]);
+  const detailAcc = useMemo(
+    () => (detailAccId == null ? null : accounts.find((a) => a.id === detailAccId) || null),
+    [accounts, detailAccId],
+  );
 
   const sellers = useMemo(
     () => [...new Set(accounts.map((a) => a.seller.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')),
@@ -69,8 +77,10 @@ export default function App() {
   const filtered = useMemo(() => {
     const q = filters.q.trim().toLowerCase();
     const list = accounts.filter((a) => {
-      if (filters.month === 'near-1m') {
-        if (!isNearOneMonth(a)) return false;
+      if (filters.month === 'pending-renew') {
+        if (!isPendingRenewal(a)) return false;
+      } else if (filters.month === 'renewed') {
+        if (!a.renewed) return false;
       } else if (filters.month !== 'all' && monthKey(accountDate(a)) !== filters.month) {
         return false;
       }
@@ -88,7 +98,7 @@ export default function App() {
       return true;
     });
     const dir = sortDir === 'desc' ? -1 : 1;
-    if (filters.month === 'near-1m') {
+    if (filters.month === 'pending-renew') {
       return list.sort((x, y) => (daysUntilOneMonth(x) ?? 99) - (daysUntilOneMonth(y) ?? 99) || dir * ((Number(x.id) || 0) - (Number(y.id) || 0)));
     }
     return list.sort((x, y) => dir * ((Number(x.id) || 0) - (Number(y.id) || 0)));
@@ -131,6 +141,16 @@ export default function App() {
   const handleQuickUpdate = async (acc, patch) => {
     try {
       await update(acc.id, patch, { optimistic: true });
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  };
+
+  const handleSetRenewed = async (acc, nextRenewed) => {
+    const patch = nextRenewed ? { renewed: true, renewedAt: toInputDate(new Date()) } : { renewed: false, renewedAt: '' };
+    try {
+      await update(acc.id, patch, { optimistic: true });
+      notify(nextRenewed ? `Đã chuyển acc #${acc.id} sang Đã gia hạn` : `Đã chuyển acc #${acc.id} về Chưa gia hạn`);
     } catch (e) {
       notify(e.message, 'error');
     }
@@ -236,26 +256,53 @@ export default function App() {
             onChange={setFilters}
             months={months}
             total={accounts.length}
-            nearOneMonthCount={nearOneMonthCount}
+            pendingRenewalCount={pendingRenewalCount}
+            renewedCount={renewedCount}
             sellers={sellers}
             plans={meta.plans}
             statuses={meta.statuses}
           />
 
-          <AccountTable
-            accounts={filtered}
-            total={accounts.length}
-            statuses={meta.statuses}
-            hasSaleDate={meta.hasSaleDate}
-            loading={loading}
-            sortDir={sortDir}
-            onToggleSort={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-            onEdit={(a) => setAccModal({ initial: a })}
-            onDelete={handleDelete}
-            onQuickUpdate={handleQuickUpdate}
-            onViewBill={(account, kind) => setBillPreview({ account, kind })}
-            onCreate={() => setAccModal({ initial: null })}
-          />
+          {filters.month === 'pending-renew' || filters.month === 'renewed' ? (
+            <RenewalTable
+              mode={filters.month === 'pending-renew' ? 'pending' : 'renewed'}
+              accounts={filtered}
+              totalInTab={filters.month === 'pending-renew' ? pendingRenewalCount : renewedCount}
+              loading={loading}
+              sortDir={sortDir}
+              onToggleSort={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+              onQuickUpdate={handleQuickUpdate}
+              onMarkRenewed={(a) => handleSetRenewed(a, true)}
+              onUnmarkRenewed={(a) => handleSetRenewed(a, false)}
+              onDetail={(a) => setDetailAccId(a.id)}
+            />
+          ) : (
+            <AccountTable
+              accounts={filtered}
+              total={accounts.length}
+              statuses={meta.statuses}
+              hasSaleDate={meta.hasSaleDate}
+              loading={loading}
+              sortDir={sortDir}
+              onToggleSort={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+              onEdit={(a) => setAccModal({ initial: a })}
+              onDelete={handleDelete}
+              onQuickUpdate={handleQuickUpdate}
+              onViewBill={(account, kind) => setBillPreview({ account, kind })}
+              onCreate={() => setAccModal({ initial: null })}
+            />
+          )}
+
+          {detailAcc && (
+            <AccountDetailModal
+              account={detailAcc}
+              paused={Boolean(billPreview)}
+              onClose={() => setDetailAccId(null)}
+              onEdit={(a) => setAccModal({ initial: a })}
+              onToggleRenewed={(a, next) => handleSetRenewed(a, next)}
+              onViewBill={(account, kind) => setBillPreview({ account, kind })}
+            />
+          )}
 
           {billPreview && <BillLightbox preview={billPreview} onClose={() => setBillPreview(null)} />}
 

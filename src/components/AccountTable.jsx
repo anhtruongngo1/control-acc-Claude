@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Clock, Inbox, Landmark, LoaderCircle, Mail, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, Clock, Inbox, Landmark, LoaderCircle, Mail, Pencil, Plus, Trash2 } from 'lucide-react';
 import { daysUntilOneMonth, formatDate, formatNumber } from '../utils/format';
 import { CopyChip, PasswordCell, PlanBadge, StatusSelect } from './ui';
 
@@ -173,11 +173,18 @@ export default function AccountTable({
                 <td className="note" title={a.note}>
                   <div className="note-wrap">
                     <span>{a.note || dash}</span>
-                    {isSoon && (
-                      <span className="due-badge">
-                        <Clock size={12} />
-                        {daysLeft === 0 ? 'Tròn 1 tháng hôm nay' : `Còn ${daysLeft} ngày tròn 1T`}
+                    {a.renewed ? (
+                      <span className="due-badge due-badge--ok">
+                        <CheckCircle2 size={12} />
+                        Đã gia hạn
                       </span>
+                    ) : (
+                      isSoon && !a.cancelled && (
+                        <span className="due-badge">
+                          <Clock size={12} />
+                          {daysLeft === 0 ? 'Tròn 1 tháng hôm nay' : `Còn ${daysLeft} ngày tròn 1T`}
+                        </span>
+                      )
                     )}
                   </div>
                 </td>

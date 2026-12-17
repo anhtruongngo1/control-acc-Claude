@@ -1,7 +1,17 @@
-import { Clock, Search, X } from 'lucide-react';
+import { CheckCircle2, Clock, Search, X } from 'lucide-react';
 import { monthLabel } from '../utils/format';
 
-export default function Toolbar({ filters, onChange, months, total, nearOneMonthCount = 0, sellers, plans, statuses }) {
+export default function Toolbar({
+  filters,
+  onChange,
+  months,
+  total,
+  pendingRenewalCount = 0,
+  renewedCount = 0,
+  sellers,
+  plans,
+  statuses,
+}) {
   const set = (key, value) => onChange({ ...filters, [key]: value });
   const hasFilter = filters.q || filters.seller || filters.plan || filters.status;
 
@@ -20,13 +30,24 @@ export default function Toolbar({ filters, onChange, months, total, nearOneMonth
         <button
           type="button"
           role="tab"
-          aria-selected={filters.month === 'near-1m'}
-          className={`month-tab month-tab--warn ${nearOneMonthCount > 0 ? 'has-items' : ''} ${filters.month === 'near-1m' ? 'is-active' : ''}`}
-          onClick={() => set('month', 'near-1m')}
-          title="Các acc còn trong vòng 7 ngày sắp tròn 1 tháng"
+          aria-selected={filters.month === 'pending-renew'}
+          className={`month-tab month-tab--warn ${pendingRenewalCount > 0 ? 'has-items' : ''} ${filters.month === 'pending-renew' ? 'is-active' : ''}`}
+          onClick={() => set('month', 'pending-renew')}
+          title="Các acc sắp đến hạn tròn 1 tháng (<= 7 ngày) hoặc quá hạn chưa gia hạn"
         >
           <Clock size={14} />
-          Sắp tròn 1 tháng <span className="count">{nearOneMonthCount}</span>
+          Chưa gia hạn <span className="count">{pendingRenewalCount}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={filters.month === 'renewed'}
+          className={`month-tab month-tab--ok ${renewedCount > 0 ? 'has-items' : ''} ${filters.month === 'renewed' ? 'is-active' : ''}`}
+          onClick={() => set('month', 'renewed')}
+          title="Các acc đã được chuyển sang Đã gia hạn"
+        >
+          <CheckCircle2 size={14} />
+          Đã gia hạn <span className="count">{renewedCount}</span>
         </button>
         {months.map((m) => (
           <button

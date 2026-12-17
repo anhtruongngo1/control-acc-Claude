@@ -34,6 +34,8 @@ export function normalizeAccount(o = {}) {
     status: str(o.status).trim() || 'Đang hoạt động',
     bankBill: str(o.bankBill).trim(),
     gmailBill: str(o.gmailBill).trim(),
+    renewed: Boolean(o.renewed),
+    renewedAt: Boolean(o.renewed) ? str(o.renewedAt).trim() : '',
     note: str(o.note),
   };
 }
@@ -211,7 +213,14 @@ const demoApi = {
     const list = demoLoad();
     const i = list.findIndex((a) => String(a.id) === String(id));
     if (i < 0) throw new Error(`Không tìm thấy acc có ID ${id}`);
-    list[i] = normalizeAccount({ ...list[i], ...patch, id: list[i].id });
+    const nextPatch = { ...patch };
+    if (nextPatch.renewed === true && !list[i].renewed && !nextPatch.renewedAt) {
+      const d = new Date();
+      nextPatch.renewedAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    } else if (nextPatch.renewed === false) {
+      nextPatch.renewedAt = '';
+    }
+    list[i] = normalizeAccount({ ...list[i], ...nextPatch, id: list[i].id });
     demoSave(list);
     return list[i];
   },

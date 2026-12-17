@@ -84,3 +84,19 @@ export function isNearOneMonth(acc, windowDays = 7, now = new Date()) {
   const days = daysUntilOneMonth(acc, now);
   return days !== null && days >= 0 && days <= windowDays;
 }
+
+/**
+ * True nếu acc thuộc diện "Chưa gia hạn":
+ * chưa đánh dấu đã gia hạn, chưa huỷ gói, và còn <= 7 ngày tới mốc tròn 1 tháng (hoặc đã quá hạn).
+ */
+export function isPendingRenewal(acc, windowDays = 7, now = new Date()) {
+  if (!acc || acc.renewed || acc.cancelled) return false;
+  const days = daysUntilOneMonth(acc, now);
+  return days !== null && days <= windowDays;
+}
+
+/** Hiển thị ngày ĐK/bán gọn gàng cho bảng (ưu tiên saleDate, fallback ngày trích trong note). */
+export function formatAccountDate(acc) {
+  const d = accountDate(acc);
+  return d ? formatDate(d) : '';
+}

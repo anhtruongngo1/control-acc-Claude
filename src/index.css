@@ -235,6 +235,16 @@ button:disabled {
   background: var(--primary-hover);
 }
 
+.btn--success {
+  background: #16a34a;
+  color: #fff;
+  box-shadow: 0 6px 14px -6px rgba(22, 163, 74, 0.7);
+}
+
+.btn--success:hover:not(:disabled) {
+  background: #15803d;
+}
+
 .btn--ghost {
   background: #fff;
   border-color: var(--border-strong);
@@ -459,6 +469,28 @@ button:disabled {
 }
 
 .month-tab--warn.is-active .count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+.month-tab--ok.has-items {
+  border-color: #93ddb0;
+  background: #ecfdf3;
+  color: #15803d;
+}
+
+.month-tab--ok.has-items .count {
+  background: #bbf7d0;
+  color: #166534;
+}
+
+.month-tab--ok.is-active {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+.month-tab--ok.is-active .count {
   background: rgba(255, 255, 255, 0.24);
   color: #fff;
 }
@@ -998,6 +1030,161 @@ textarea::placeholder {
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.due-badge--overdue {
+  border-color: #f5a8a8;
+  background: #fdecec;
+  color: #dc2626;
+}
+
+.due-badge--ok {
+  border-color: #93ddb0;
+  background: #e3f8ea;
+  color: #15803d;
+}
+
+/* ---------- renewal compact table & detail modal ---------- */
+.renewal-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.renewal-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.renew-plus-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  background: #e3f8ea;
+  color: #15803d;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.renew-plus-btn:hover {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+.modal--detail {
+  max-width: 600px;
+}
+
+.detail-head__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-head__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.detail-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1px solid var(--tone-border);
+  border-radius: 999px;
+  background: var(--tone-bg);
+  color: var(--tone);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fafbfd;
+  min-width: 0;
+}
+
+.detail-item--full {
+  grid-column: 1 / -1;
+}
+
+.detail-item__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.detail-item__value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.detail-item__money {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.detail-item__note {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.detail-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.detail-tag.is-ok {
+  background: #e3f8ea;
+  color: #15803d;
+}
+
+.detail-tag.is-pending {
+  background: #fff1e7;
+  color: #ea580c;
+}
+
+.detail-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.detail-footer__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .acc-table .actions {
@@ -1620,7 +1807,8 @@ textarea::placeholder {
   }
 
   .form-grid,
-  .bill-grid {
+  .bill-grid,
+  .detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

@@ -24,6 +24,8 @@
 
 // ======================= CẤU HÌNH =======================
 
+const SCRIPT_VERSION = 'v4-drive-bills-renewed';
+
 /**
  * Tên tab Quản lý Acc.
  * Để '' (rỗng) -> tự động dùng tab đầu tiên (gid=0).
@@ -108,8 +110,8 @@ function testConnection() {
     const folder = getBillFolder_(true);
     const index = loadBillsIndex_();
     billSummary =
-      '- Thư mục Bill (Drive): ' + folder.getName() +
-      ' (OK, đang lưu bill của ' + Object.keys(index).length + ' acc — không ghi vào Sheet)';
+      '- Thư mục Drive (' + folder.getName() + '): OK, đang lưu bill/gia hạn của ' +
+      Object.keys(index).length + ' acc — không ghi vào Sheet';
   } catch (err) {
     billSummary = '- Thư mục Bill (Drive) lỗi: ' + err.message;
   }
@@ -136,7 +138,7 @@ function doGet(e) {
     if (action === 'ping') {
       const sheet = getSheet_();
       const info = getTableInfo_(sheet, COLUMNS, 'account');
-      return { pong: true, sheet: sheet.getName(), headerRow: info.headerRow, time: new Date().toISOString() };
+      return { pong: true, version: SCRIPT_VERSION, sheet: sheet.getName(), headerRow: info.headerRow, time: new Date().toISOString() };
     }
     checkToken_(p.token);
     if (action === 'list') return listAccounts_();
@@ -218,18 +220,23 @@ function createAccount_(data) {
     obj.id = maxId_(sheet, info, last) + 1;
 
     const rowNum = last + 1;
-    if (rowNum > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 50);
+    if (rowNum + 1 > sheet.getMaxRows()) {
+      sheet.insertRowsAfter(sheet.getMaxRows(), 50);
+      SpreadsheetApp.flush();
+    }
 
     copyRowTemplate_(sheet, info, last, rowNum);
     writeMappedRow_(sheet, rowNum, obj, info, COLUMNS, TEXT_KEYS, true);
 
-    if (obj.bankBill || obj.gmailBill) {
-      setAccountBills_(obj.id, obj.bankBill, obj.gmailBill);
+    if (obj.bankBill || obj.gmailBill || obj.renewed) {
+      setAccountDriveMeta_(obj.id, obj);
     }
 
     const saved = readAccountRow_(sheet, rowNum, info);
     saved.bankBill = obj.bankBill;
     saved.gmailBill = obj.gmailBill;
+    saved.renewed = obj.renewed;
+    saved.renewedAt = obj.renewedAt;
     return saved;
   });
 }
@@ -244,18 +251,34 @@ function updateAccount_(id, data) {
     const current = attachBills_(readAccountRow_(sheet, rowNum, info), billsIndex);
 
     const merged = Object.assign({}, current, data, { id: current.id });
+    if (data.renewed === true && !current.renewed && !data.renewedAt) {
+      merged.renewedAt = Utilities.formatDate(
+        new Date(),
+        sheet.getParent().getSpreadsheetTimeZone() || 'Asia/Ho_Chi_Minh',
+        'yyyy-MM-dd',
+      );
+    } else if (data.renewed === false) {
+      merged.renewedAt = '';
+    }
     const obj = sanitizeAccount_(merged);
     if (!obj.account) throw new Error('Tài khoản không được để trống');
 
     writeMappedRow_(sheet, rowNum, obj, info, COLUMNS, TEXT_KEYS, true);
 
-    if (obj.bankBill !== current.bankBill || obj.gmailBill !== current.gmailBill) {
-      setAccountBills_(current.id, obj.bankBill, obj.gmailBill, billsIndex);
+    if (
+      obj.bankBill !== current.bankBill ||
+      obj.gmailBill !== current.gmailBill ||
+      obj.renewed !== current.renewed ||
+      obj.renewedAt !== current.renewedAt
+    ) {
+      setAccountDriveMeta_(current.id, obj, billsIndex);
     }
 
     const saved = readAccountRow_(sheet, rowNum, info);
     saved.bankBill = obj.bankBill;
     saved.gmailBill = obj.gmailBill;
+    saved.renewed = obj.renewed;
+    saved.renewedAt = obj.renewedAt;
     return saved;
   });
 }
@@ -380,16 +403,18 @@ function loadBillsIndex_() {
   }
 }
 
-function setAccountBills_(id, bankBill, gmailBill, existingIndex) {
+function setAccountDriveMeta_(id, obj, existingIndex) {
   const key = String(id).trim();
   if (!key) return;
   const index = existingIndex ? Object.assign({}, existingIndex) : loadBillsIndex_();
-  const b = String(bankBill || '').trim();
-  const g = String(gmailBill || '').trim();
-  if (!b && !g) {
+  const b = String(obj.bankBill || '').trim();
+  const g = String(obj.gmailBill || '').trim();
+  const renewed = toBool_(obj.renewed);
+  const renewedAt = renewed ? String(obj.renewedAt || '').trim() : '';
+  if (!b && !g && !renewed) {
     delete index[key];
   } else {
-    index[key] = { bankBill: b, gmailBill: g };
+    index[key] = { bankBill: b, gmailBill: g, renewed: renewed, renewedAt: renewedAt };
   }
   const file = getBillsIndexFile_(true);
   file.setContent(JSON.stringify(index, null, 2));
@@ -414,6 +439,8 @@ function attachBills_(acc, billsIndex) {
   const entry = (billsIndex && billsIndex[String(acc.id).trim()]) || {};
   acc.bankBill = String(entry.bankBill || '').trim();
   acc.gmailBill = String(entry.gmailBill || '').trim();
+  acc.renewed = toBool_(entry.renewed);
+  acc.renewedAt = acc.renewed ? String(entry.renewedAt || '').trim() : '';
   return acc;
 }
 
@@ -782,19 +809,28 @@ function findRowById_(sheet, info, id, primaryKey) {
 
 function copyRowTemplate_(sheet, info, last, rowNum) {
   if (last <= info.headerRow) return;
-  const span = info.lastCol - info.firstCol + 1;
-  const src = sheet.getRange(last, info.firstCol + 1, 1, span);
-  const dst = sheet.getRange(rowNum, info.firstCol + 1, 1, span);
   try {
+    const span = info.lastCol - info.firstCol + 1;
+    const src = sheet.getRange(last, info.firstCol + 1, 1, span);
+    const dst = sheet.getRange(rowNum, info.firstCol + 1, 1, span);
     src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
   } catch (e) {
-    /* bỏ qua nếu dòng mẫu có gộp ô hoặc khác kích thước */
+    /* bỏ qua nếu dòng mẫu có gộp ô, Table hoặc vượt kích thước */
   }
 }
 
 function writeMappedRow_(sheet, rowNum, obj, info, columnsDef, textKeys, blankZeroMoney) {
   const span = info.lastCol - info.firstCol + 1;
+  const endCol = info.firstCol + span;
+  if (rowNum > sheet.getMaxRows()) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), rowNum - sheet.getMaxRows() + 20);
+    SpreadsheetApp.flush();
+  }
+  if (endCol > sheet.getMaxColumns()) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), endCol - sheet.getMaxColumns());
+    SpreadsheetApp.flush();
+  }
   const range = sheet.getRange(rowNum, info.firstCol + 1, 1, span);
   const values = range.getValues()[0];
   const formulas = range.getFormulas()[0];
@@ -848,6 +884,8 @@ function rowToAccount_(row, map, tz) {
     status: str(get('status')).trim(),
     bankBill: '',
     gmailBill: '',
+    renewed: false,
+    renewedAt: '',
     note: str(get('note')),
   };
 }
@@ -887,6 +925,8 @@ function sanitizeAccount_(d) {
     status: str(d.status) || DEFAULT_STATUSES[0],
     bankBill: str(d.bankBill),
     gmailBill: str(d.gmailBill),
+    renewed: toBool_(d.renewed),
+    renewedAt: toBool_(d.renewed) ? str(d.renewedAt) : '',
     note: d.note == null ? '' : String(d.note),
   };
 }
